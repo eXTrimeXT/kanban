@@ -1,0 +1,28 @@
+# Project Settings
+PROJECT_NAME=
+VERSION=
+DEBUG=
+
+# Database Settings (для Docker)
+DB_HOST=
+# DB_PORT=5434          # <-- Измените на тот порт, который вы указали в docker-compose.yml
+DB_PORT=          # <-- Измените на тот порт, который вы указали в docker-compose.yml
+DB_USER=
+DB_PASSWORD=   # <-- Пароль из вашего .env корневого
+DB_NAME=      # <-- Имя базы из docker-compose.yml
+
+# JWT Settings
+SECRET_KEY=
+ALGORITHM=
+ACCESS_TOKEN_EXPIRE_MINUTES=
+
+# Внешняя база пользователей (ZUP)
+USER_DB_HOST=
+USER_DB_PORT=
+USER_DB_USER=
+USER_DB_PASSWORD=
+USER_DB_NAME=
+
+JWT_SECRET_KEY = 
+
+UPLOAD_DIR=

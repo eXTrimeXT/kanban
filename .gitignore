@@ -1,0 +1,50 @@
+# Виртуальные окружения
+.venv/
+venv/
+env/
+ENV/
+
+# Python кэш и байт-код
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Файлы с секретами (никогда не коммитить!)
+.env
+.env.*
+!.env.example
+
+# Кэш тестов и покрытие
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Кэш инструментов (mypy, ruff и т.д.)
+.mypy_cache/
+.ruff_cache/
+
+# Сборка и дистрибутивы
+build/
+dist/
+*.egg-info/
+
+# Логи
+*.log
+logs/
+
+# Базы данных (локальные SQLite)
+*.db
+*.sqlite3
+
+# Редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
+
+
+
+__pycache__/
+*.py[cod]
+*$py.class
