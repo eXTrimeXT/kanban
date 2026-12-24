@@ -1,225 +1,142 @@
+from datetime import datetime, timezone
+from typing import Optional
 import logging
-from typing import List, Optional
 
-from sqlalchemy import and_, func, select, or_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.utils.normalise_employee_id import normalise_employee_id
-
-from .models import Employee
-from ..positions.models import ZupPositions
-from ..departments.models import ZupDepartment
-from .schemas import EmployeeResponse
+from src.app.apps.zup.users.models import ZupEmployee
+from src.app.apps.zup.users.schemas import ZupEmployeeCreate
 
 logger = logging.getLogger(__name__)
 
 
-def _employee_query():
-    """
-    Базовый SELECT: Employee + position_name + department_name через outerjoin.
-    Возвращает кортеж (Employee, position_name, department_name).
-    """
-    return (
-        select(
-            Employee,
-            ZupPositions.name.label("position_name"),
-            ZupDepartment.name.label("department_name"),
-        )
-        .outerjoin(ZupPositions, Employee.position_guid == ZupPositions.guid)
-        .outerjoin(ZupDepartment, Employee.department_guid == ZupDepartment.guid)
-    )
-
-
-def _row_to_response(row) -> EmployeeResponse:
-    """Собрать EmployeeResponse из строки (Employee, position_name, department_name)."""
-    employee, position_name, department_name = row
-    return EmployeeResponse(
-        **EmployeeResponse.model_validate(employee).model_dump(
-            exclude={"position_name", "department_name"}
-        ),
-        position_name=position_name,
-        department_name=department_name,
-    )
-
-
-def _rows_to_responses(rows) -> list[EmployeeResponse]:
-    return [_row_to_response(r) for r in rows]
-
-
 class EmployeeService:
-    """Сервис для работы с сотрудниками (только чтение)"""
+    """Сервис для синхронизации сотрудников из внешней системы ZUP."""
 
-    # ---------- списки ----------
+    def __init__(self, db: AsyncSession):
+        self.db = db
 
-    @staticmethod
-    async def get_all_employees(
-        session: AsyncSession,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[EmployeeResponse]:
-        try:
-            query = (
-                _employee_query()
-                .order_by(Employee.created_at.desc())
-                .limit(limit)
-                .offset(offset)
+    async def sync_employee(
+            self,
+            employee_data: ZupEmployeeCreate
+    ) -> ZupEmployee:
+        """
+        Синхронизировать одного сотрудника (upsert).
+        
+        Если сотрудник существует - обновляем, если нет - создаем.
+        """
+        # Проверяем существование по employee_id
+        stmt = select(ZupEmployee).where(
+            ZupEmployee.employee_id == employee_data.employee_id
+        )
+        result = await self.db.execute(stmt)
+        existing_employee = result.scalar_one_or_none()
+
+        if existing_employee:
+            # Обновляем существующего сотрудника
+            for key, value in employee_data.model_dump().items():
+                if hasattr(existing_employee, key):
+                    setattr(existing_employee, key, value)
+
+            existing_employee.updated_at = datetime.now(timezone.utc)
+
+            # Если есть дата увольнения, помечаем как неактивного
+            if employee_data.dismissal_date:
+                existing_employee.is_active = False
+
+            await self.db.flush()
+            logger.info(f"Обновлен сотрудник: {employee_data.employee_id}")
+            return existing_employee
+        else:
+            # Создаем нового сотрудника
+            new_employee = ZupEmployee(
+                **employee_data.model_dump(),
+                created_at=datetime.now(timezone.utc),
+                is_active=True if not employee_data.dismissal_date else False
             )
-            result = await session.execute(query)
-            return _rows_to_responses(result.all())
-        except Exception as e:
-            logger.error(f"Ошибка получения списка сотрудников: {e}")
-            raise
+            self.db.add(new_employee)
+            await self.db.flush()
+            logger.info(f"Создан новый сотрудник: {employee_data.employee_id}")
+            return new_employee
 
-    # ---------- одиночные ----------
+    async def sync_employees_batch(
+            self,
+            employees_data: list[ZupEmployeeCreate]
+    ) -> dict:
+        """
+        Синхронизировать пакет сотрудников.
+        
+        Returns:
+            dict со статистикой: {created: int, updated: int, errors: int}
+        """
+        stats = {"created": 0, "updated": 0, "errors": 0}
 
-    @staticmethod
-    async def get_employee_by_guid(
-        session: AsyncSession,
-        guid: str,
-    ) -> Optional[EmployeeResponse]:
-        try:
-            query = _employee_query().where(Employee.guid == guid)
-            result = await session.execute(query)
-            row = result.first()
-            return _row_to_response(row) if row else None
-        except Exception as e:
-            logger.error(f"Ошибка получения сотрудника по GUID {guid}: {e}")
-            raise
+        for employee_data in employees_data:
+            try:
+                await self.sync_employee(employee_data)
 
-    @staticmethod
+                # Определяем, был ли это create или update
+                stmt = select(ZupEmployee).where(
+                    ZupEmployee.employee_id == employee_data.employee_id,
+                    ZupEmployee.created_at == ZupEmployee.updated_at
+                )
+                result = await self.db.execute(stmt)
+                is_new = result.scalar_one_or_none() is not None
+
+                if is_new:
+                    stats["created"] += 1
+                else:
+                    stats["updated"] += 1
+
+            except Exception as e:
+                logger.error(f"Ошибка синхронизации сотрудника {employee_data.employee_id}: {e}")
+                stats["errors"] += 1
+                continue
+
+        await self.db.commit()
+        logger.info(f"Синхронизация завершена: {stats}")
+        return stats
+
     async def get_employee_by_id(
-        session: AsyncSession,
-        employee_id: str,
-    ) -> Optional[EmployeeResponse]:
-        try:
-            employee_id = normalise_employee_id(employee_id)
-            query = _employee_query().where(Employee.employee_id == employee_id)
-            result = await session.execute(query)
-            row = result.first()
-            return _row_to_response(row) if row else None
-        except Exception as e:
-            logger.error(f"Ошибка получения сотрудника по ID {employee_id}: {e}")
-            raise
+            self,
+            employee_id: str
+    ) -> Optional[ZupEmployee]:
+        """Получить сотрудника по employee_id."""
+        stmt = select(ZupEmployee).where(
+            ZupEmployee.employee_id == employee_id
+        )
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
 
-    # ---------- batch ----------
-
-    @staticmethod
     async def get_employees_by_ids(
-        session: AsyncSession,
-        employee_ids: List[str],
-    ) -> List[Optional[EmployeeResponse]]:
-        """
-        Получить сотрудников по списку employee_id.
-        Порядок результата соответствует порядку входных ID;
-        для ненайденных — None.
-        """
+            self,
+            employee_ids: list[str]
+    ) -> list[ZupEmployee]:
+        """Получить список сотрудников по ID."""
         if not employee_ids:
             return []
 
-        try:
-            normalized_ids = [normalise_employee_id(eid) for eid in employee_ids]
+        stmt = select(ZupEmployee).where(
+            ZupEmployee.employee_id.in_(employee_ids)
+        )
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
 
-            query = _employee_query().where(
-                Employee.employee_id.in_(normalized_ids)
-            )
-            result = await session.execute(query)
-
-            # employee_id -> EmployeeResponse
-            employee_map: dict[str, EmployeeResponse] = {
-                employee.employee_id: _row_to_response(
-                    (employee, position_name, department_name)
-                )
-                for employee, position_name, department_name in result.all()
-            }
-
-            return [employee_map.get(norm_id) for norm_id in normalized_ids]
-        except Exception as e:
-            logger.error(f"Ошибка получения сотрудников по ID {employee_ids}: {e}")
-            raise
-
-    # ---------- поиск ----------
-
-    @staticmethod
     async def search_employees(
-        session: AsyncSession,
-        search_term: str,
-        limit: int = 50,
-    ) -> list[EmployeeResponse]:
-        try:
-            pattern = f"%{search_term}%"
-            query = (
-                _employee_query()
-                .where(
-                    Employee.last_name.ilike(pattern)
-                    | Employee.first_name.ilike(pattern)
-                    | Employee.middle_name.ilike(pattern)
-                    | Employee.employee_id.ilike(pattern)
-                )
-                .order_by(Employee.last_name)
-                .limit(limit)
-            )
-            result = await session.execute(query)
-            return _rows_to_responses(result.all())
-        except Exception as e:
-            logger.error(f"Ошибка поиска сотрудников: {e}")
-            raise
+            self,
+            search_term: str,
+            limit: int = 50
+    ) -> list[ZupEmployee]:
+        """Поиск сотрудников по ФИО или employee_id."""
+        search_pattern = f"%{search_term}%"
 
-    @staticmethod
-    async def search_employees_by_name(
-        session: AsyncSession,
-        q: Optional[str] = None,
-        first_name: Optional[str] = None,
-        last_name: Optional[str] = None,
-        middle_name: Optional[str] = None,
-        limit: int = 50,
-    ) -> list[EmployeeResponse]:
-        try:
-            conditions = []
+        stmt = select(ZupEmployee).where(
+            (ZupEmployee.employee_id.ilike(search_pattern)) |
+            (ZupEmployee.last_name.ilike(search_pattern)) |
+            (ZupEmployee.first_name.ilike(search_pattern)) |
+            (ZupEmployee.middle_name.ilike(search_pattern))
+        ).limit(limit)
 
-            # Единый поиск: каждое слово q должно найтись хотя бы в одном из полей
-            if q and q.strip():
-                words = [w for w in q.strip().split() if w]
-                for word in words:
-                    pattern = f"%{word}%"
-                    conditions.append(
-                        or_(
-                            Employee.last_name.ilike(pattern),
-                            Employee.first_name.ilike(pattern),
-                            Employee.middle_name.ilike(pattern),
-                        )
-                    )
-
-            # Старые точечные фильтры (AND между собой и с q)
-            if first_name:
-                conditions.append(Employee.first_name.ilike(f"%{first_name}%"))
-            if last_name:
-                conditions.append(Employee.last_name.ilike(f"%{last_name}%"))
-            if middle_name:
-                conditions.append(Employee.middle_name.ilike(f"%{middle_name}%"))
-
-            if not conditions:
-                return []
-
-            query = (
-                _employee_query()
-                .where(and_(*conditions))
-                .order_by(Employee.last_name, Employee.first_name)
-                .limit(limit)
-            )
-            result = await session.execute(query)
-            return _rows_to_responses(result.all())
-        except Exception as e:
-            logger.error(f"Ошибка поиска сотрудников по имени: {e}")
-            raise
-
-    # ---------- count ----------
-
-    @staticmethod
-    async def get_employees_count(session: AsyncSession) -> int:
-        try:
-            query = select(func.count()).select_from(Employee)
-            result = await session.execute(query)
-            return result.scalar() or 0
-        except Exception as e:
-            logger.error(f"Ошибка получения количества сотрудников: {e}")
-            raise
+        result = await self.db.execute(stmt)
+        return result.scalars().all()

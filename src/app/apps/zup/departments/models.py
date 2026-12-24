@@ -5,9 +5,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from uuid import UUID
 
 # Предполагается, что у вас есть базовый класс Base
-from ..database.zup_connection import get_db_zup, Base
+from ..database.zup_connection import get_zup_db, ZupBase
 
-class ZupDepartment(Base):
+class ZupDepartment(ZupBase):
     __tablename__ = "zup_departments"
 
     # Основные поля

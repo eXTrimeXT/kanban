@@ -4,10 +4,10 @@ from typing import Optional
 from sqlalchemy import String, Date, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database.zup_connection import Base
+from ..database.zup_connection import ZupBase
 
 
-class ZupPositions(Base):
+class ZupPositions(ZupBase):
     __tablename__ = "zup_positions"
 
     guid: Mapped[str] = mapped_column(

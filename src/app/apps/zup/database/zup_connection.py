@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 # Асинхронный SQLAlchemy Engine и Session (основной способ работы)
 # -----------------------------------------------------------------------------
 
-ASYNC_PG_URL = (
+ZUP_ASYNC_PG_URL = (
     f"postgresql+asyncpg://{config.USER_DB_USER}:"
     f"{quote_plus(config.USER_DB_PASSWORD)}@"
     f"{config.USER_DB_HOST}:"
@@ -21,8 +21,8 @@ ASYNC_PG_URL = (
     f"{config.USER_DB_NAME}"
 )
 
-async_engine = create_async_engine(
-    ASYNC_PG_URL,
+zup_async_engine = create_async_engine(
+    ZUP_ASYNC_PG_URL,
     future=True,
     pool_size=config.DB_POOL_SIZE,
     max_overflow=config.DB_MAX_OVERFLOW,
@@ -36,76 +36,31 @@ async_engine = create_async_engine(
     },
 )
 
-AsyncSessionLocal = async_sessionmaker(
-    bind=async_engine,
+ZupAsyncSessionLocal = async_sessionmaker(
+    bind=zup_async_engine,
     class_=AsyncSession,
     autoflush=False,
     autocommit=False,
     expire_on_commit=False,
 )
 
-Base = declarative_base()
+# Base для моделей ZUP
+ZupBase = declarative_base()
 
 
-# -----------------------------------------------------------------------------
-# Вспомогательные функции
-# -----------------------------------------------------------------------------
-
-async def get_db_zup():
-    """
-    Асинхронный генератор зависимости для получения сессии БД.
-    Используйте в FastAPI: Depends(get_db)
-    """
-    async with AsyncSessionLocal() as session:
+# Функции подключения / отключения
+async def get_zup_db():
+    """Dependency для получения сессии ZUP БД."""
+    async with ZupAsyncSessionLocal() as session:
         try:
             yield session
         finally:
             await session.close()
 
-
-async def check_db_health() -> bool:
-    """
-    Проверка здоровья БД.
-    Returns:
-        bool: True если соединение успешно, False в противном случае
-    """
+async def close_zup_connections():
+    """Закрытие соединений с ZUP БД."""
     try:
-        async with async_engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        return True
+        await zup_async_engine.dispose()
+        logger.info("✅ Соединения с ZUP БД закрыты")
     except Exception as e:
-        logger.error(f"❌ Ошибка проверки здоровья БД: {e}")
-        return False
-
-
-async def execute_raw_query(query: str, params: dict = None):
-    """
-    Выполнение сырого SQL запроса.
-    
-    Args:
-        query: SQL запрос
-        params: Параметры запроса (словарь)
-    
-    Returns:
-        Результат выполнения запроса
-    """
-    try:
-        async with async_engine.connect() as conn:
-            if params:
-                result = await conn.execute(text(query), params)
-            else:
-                result = await conn.execute(text(query))
-            await conn.commit()
-            return result
-    except Exception as e:
-        logger.error(f"❌ Ошибка выполнения запроса: {e}")
-        raise
-
-
-async def close_db_connections():
-    """Закрытие всех соединений при завершении приложения."""
-    try:
-        await async_engine.dispose()
-        logger.info("✅ Соединения с БД закрыты")
-    except Exception as e:
-        logger.error(f"❌ Ошибка при закрытии соединений: {e}")
+        logger.error(f"❌ Ошибка при закрытии соединений с ZUP: {e}")

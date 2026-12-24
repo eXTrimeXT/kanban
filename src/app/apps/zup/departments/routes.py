@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..database.zup_connection import get_db_zup
+from ..database.zup_connection import get_zup_db
 from .services import DepartmentService
 from .schemas import DepartmentRead, DepartmentTree
 from typing import List
@@ -11,7 +11,7 @@ router = APIRouter(
 )
 
 
-def get_department_service(db: AsyncSession = Depends(get_db_zup)) -> DepartmentService:
+def get_department_service(db: AsyncSession = Depends(get_zup_db)) -> DepartmentService:
     return DepartmentService(db)
 
 

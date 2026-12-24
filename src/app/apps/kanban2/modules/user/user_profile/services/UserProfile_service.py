@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.utils.normalise_employee_id import normalise_employee_id
-from src.app.apps.zup.database.zup_connection import get_db_zup as get_zup_db
+from src.app.apps.zup.database.zup_connection import get_zup_db as get_zup_db
 from src.app.apps.zup.users.services import EmployeeService
 from src.app.apps.zup.users.schemas import EmployeeResponse
 

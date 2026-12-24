@@ -5,8 +5,7 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.app.apps.zup.database.zup_connection import get_db_zup
-from src.app.apps.zup.users.dependencies import get_employee_by_id, AsyncSessionDep
+from src.app.apps.zup.database.zup_connection import get_zup_db
 from ..models.TaskUser import TaskUser
 from ..schemas.task_user import TaskUserCreate, TaskUserUpdate, TaskUserResponse
 from src.app.apps.kanban2.modules.user.user_profile.models.UserProfile import UserProfile
@@ -134,25 +133,21 @@ class TaskUserService:
 
         return TaskUserResponse.model_validate(task_user)
 
+    # добавляем загрузку ZUP данных
     async def get_assignments_by_task(
             self,
             task_id: int,
             active_only: bool = True
     ) -> list[TaskUserResponse]:
-        """
-        Получить всех пользователей, назначенных на задачу.
+        """Получить всех пользователей, назначенных на задачу."""
 
-        Args:
-            task_id: ID задачи
-            active_only: Только активные назначения
-
-        Returns:
-            list[TaskUserResponse]: Список назначений
-        """
+        # Загружаем TaskUser с связанным UserProfile
         stmt = (
-            (select(TaskUser)
-             .where(TaskUser.task_id == task_id))
-            .options(selectinload(TaskUser.user))
+            select(TaskUser)
+            .where(TaskUser.task_id == task_id)
+            .options(
+                selectinload(TaskUser.user).selectinload(UserProfile.zup_employee)
+            )
         )
 
         if active_only:
@@ -163,19 +158,14 @@ class TaskUserService:
         result = await self.db.execute(stmt)
         assignments = result.scalars().all()
 
-
-        # return [TaskUserResponse.model_validate(a) for a in assignments]
-        # Создаем ответы с ФИО
         responses = []
         for assignment in assignments:
-            employee = await get_employee_by_id(AsyncSessionDep, assignment.employee_id)
-            full_name_ru = f"{employee.last_name} {employee.first_name} {employee.middle_name}"
-
+            # full_name_ru теперь берется автоматически из свойства UserProfile
             response_data = {
                 "id": assignment.id,
                 "task_id": assignment.task_id,
                 "employee_id": assignment.employee_id,
-                "full_name_ru": full_name_ru if full_name_ru else "sadasd",
+                "full_name_ru": assignment.user.full_name_ru,  # Автоматически из ZUP
                 "role": assignment.role,
                 "assigned_at": assignment.assigned_at,
                 "is_active": assignment.is_active,

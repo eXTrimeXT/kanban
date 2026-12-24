@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
 
 from .global_permissions import PermissionSchema
 
-from src.app.apps.zup.users.schemas import EmployeeResponse, EmployeesByIdsResponse
+from src.app.apps.zup.users.schemas import EmployeeResponse
 
 
 # ---------- базовые ----------

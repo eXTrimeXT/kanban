@@ -3,14 +3,14 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..database.zup_connection import get_db_zup
+from ..database.zup_connection import get_zup_db
 from .schemas import PositionListResponse, PositionRead
 from .services import PositionService
 
 router = APIRouter()
 
 
-def get_position_service(db: AsyncSession = Depends(get_db_zup)) -> PositionService:
+def get_position_service(db: AsyncSession = Depends(get_zup_db)) -> PositionService:
     return PositionService(db)
 
 

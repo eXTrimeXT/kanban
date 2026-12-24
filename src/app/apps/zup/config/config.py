@@ -12,7 +12,7 @@ class Config:
     DB_MAX_OVERFLOW = int(os.getenv('DB_MAX_OVERFLOW', 20))
     DB_POOL_TIMEOUT = int(os.getenv('DB_POOL_TIMEOUT', 30))
     POOL_RECYCLE = int(os.getenv('POOL_RECYCLE', 3600))
-    
+
     DEBUG = os.getenv('DEBUG', 'False').lower() == 'true'
 
 
